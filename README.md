@@ -29,7 +29,9 @@ The benchmarks ran on 5 Linux virtual machines with OpenMPI installed:
    for h in node1 node2 node3 node4; do scp bin/* "$h":~/mpi-distributed-computing/bin/; done
    ```
 
-**Why OpenMPI.** The first version was developed on Windows with MS-MPI. MS-MPI is Windows-only, though, and the cluster runs Linux. The cluster first used MPICH, then moved to OpenMPI. OpenMPI lets you restrict traffic to the cluster subnet with `--mca btl_tcp_if_include` and `--mca oob_tcp_if_include`. That matters on VMs with several network interfaces (see the `--subnet` option of `benchmark_scatter.py`).
+**Why Linux and OpenMPI.** We started with MS-MPI on Windows machines in a workgroup (no domain). Remote launches failed with RPC error 1726 and "Access is denied", and MS-MPI's `mpiexec` cannot use a different user account on each machine. We moved to Linux VMs (Linux Mint 22 / Ubuntu 24.04), where MPI launches processes over standard OpenSSH, as on real HPC clusters. We installed MPICH first, but with the version packaged for Ubuntu 24.04 / Mint 22, `MPI_Comm_size` returned 1 even with `-np 4`, so we replaced it with OpenMPI on every node.
+
+Tip: OpenMPI lets you restrict traffic to the cluster subnet with `--mca btl_tcp_if_include` and `--mca oob_tcp_if_include`, which helps on VMs with several network interfaces (see the `--subnet` option of `benchmark_scatter.py`).
 
 ## Build and run
 

@@ -3,7 +3,7 @@
 #include <mpi.h>
 
 // Sequential reference used to verify the parallel result
-void pmv_sequentiel(int *A, int *X, int *Y, int N) {
+void matvec_sequential(int *A, int *X, int *Y, int N) {
     for (int i = 0; i < N; i++) {
         Y[i] = 0;
         for (int j = 0; j < N; j++) {
@@ -83,7 +83,7 @@ int main(int argc, char* argv[]) {
 
         // Sequential computation for reference and sequential timing
         t_seq_start = MPI_Wtime();
-        pmv_sequentiel(A, X, Y_seq, N);
+        matvec_sequential(A, X, Y_seq, N);
         t_seq_end = MPI_Wtime();
         t_seq = t_seq_end - t_seq_start;
     }
