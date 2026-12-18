@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <mpi.h>
 
-// Fonction séquentielle pour vérifier l'exactitude du résultat
+// Sequential reference used to verify the parallel result
 void pmv_sequentiel(int *A, int *X, int *Y, int N) {
     for (int i = 0; i < N; i++) {
         Y[i] = 0;
@@ -14,13 +14,13 @@ void pmv_sequentiel(int *A, int *X, int *Y, int N) {
 
 int main(int argc, char* argv[]) {
     int rank, size;
-    int N = 1000; // Taille par défaut de la matrice carrée N x N
-    
-    int *A = NULL;           // Matrice N x N (sur le maître)
-    int *A_col_major = NULL; // Matrice transposée (organisée par colonnes) pour un Scatterv contigu
-    int *X = NULL;           // Vecteur d'entrée complet (diffusé à tous les processus)
-    int *Y_parallel = NULL;  // Vecteur résultat final (sur le maître)
-    int *Y_seq = NULL;       // Vecteur résultat séquentiel (sur le maître)
+    int N = 1000; // Default size of the square N x N matrix
+
+    int *A = NULL;           // N x N matrix (on the master)
+    int *A_col_major = NULL; // Transposed matrix (column-major) so Scatterv sends contiguous columns
+    int *X = NULL;           // Full input vector (broadcast to all processes)
+    int *Y_parallel = NULL;  // Final result vector (on the master)
+    int *Y_seq = NULL;       // Sequential result vector (on the master)
 
     char processor_name[MPI_MAX_PROCESSOR_NAME];
     int name_len;
@@ -36,15 +36,15 @@ int main(int argc, char* argv[]) {
 
     if (rank == 0) {
         printf("========================================================\n");
-        printf("TP MPI PMV - Cas 2 : Decoupage par blocs de colonnes\n");
-        printf("Nombre de processus P = %d, Taille N = %d\n", size, N);
+        printf("MPI matrix-vector product - Case 2: column-block split\n");
+        printf("Number of processes P = %d, Size N = %d\n", size, N);
         printf("========================================================\n");
     }
 
-    // Allocation du vecteur X complet sur TOUS les processus (exigence du sujet)
+    // Allocate the full vector X on ALL processes (assignment requirement)
     X = (int*)malloc(N * sizeof(int));
 
-    // Distribution équilibrée des colonnes pour n'importe quel P
+    // Balanced column distribution for any P
     int *col_counts = (int*)malloc(size * sizeof(int));
     int *col_displs = (int*)malloc(size * sizeof(int));
     int *sendcounts_A = (int*)malloc(size * sizeof(int));
@@ -63,14 +63,14 @@ int main(int argc, char* argv[]) {
     }
 
     int local_cols = col_counts[rank];
-    // local_A_cols contient local_cols colonnes de taille N stockées contigument
+    // local_A_cols holds local_cols columns of length N, stored contiguously
     int *local_A_cols = (int*)malloc(local_cols * N * sizeof(int));
-    // Y^(p) est le vecteur résultat partiel de taille N calculé par ce processus
+    // Y^(p) is the partial result vector of size N computed by this process
     int *local_Y_partial = (int*)calloc(N, sizeof(int));
 
     double t_seq_start = 0.0, t_seq_end = 0.0, t_seq = 0.0;
 
-    // Initialisation sur le processus maître (Rank 0)
+    // Initialization on the master process (Rank 0)
     if (rank == 0) {
         A = (int*)malloc((size_t)N * N * sizeof(int));
         A_col_major = (int*)malloc((size_t)N * N * sizeof(int));
@@ -81,23 +81,23 @@ int main(int argc, char* argv[]) {
             X[i] = (i % 5) + 1;
             for (int j = 0; j < N; j++) {
                 A[i * N + j] = ((i + j) % 7) + 1;
-                // Stockage par colonnes contiguës : A_col_major[col * N + row]
+                // Contiguous column storage: A_col_major[col * N + row]
                 A_col_major[j * N + i] = A[i * N + j];
             }
         }
 
-        // Calcul séquentiel pour référence
+        // Sequential computation for reference
         t_seq_start = MPI_Wtime();
         pmv_sequentiel(A, X, Y_seq, N);
         t_seq_end = MPI_Wtime();
         t_seq = t_seq_end - t_seq_start;
     }
 
-    // Synchronisation avant de mesurer le temps
+    // Synchronize before starting the timers
     MPI_Barrier(MPI_COMM_WORLD);
     double t_total_start = MPI_Wtime();
 
-    // --- PHASE COMMUNICATION 1 : Bcast + Scatterv ---
+    // --- COMMUNICATION PHASE 1: Bcast + Scatterv ---
     double t_comm1_start = MPI_Wtime();
     MPI_Bcast(X, N, MPI_INT, 0, MPI_COMM_WORLD);
     MPI_Scatterv(A_col_major, sendcounts_A, displs_A, MPI_INT,
@@ -105,7 +105,7 @@ int main(int argc, char* argv[]) {
                  0, MPI_COMM_WORLD);
     double t_comm1_end = MPI_Wtime();
 
-    // --- PHASE CALCUL PUR (Compute uniquement) ---
+    // --- COMPUTE PHASE (computation only) ---
     double t_comp_start = MPI_Wtime();
     int global_col_start = col_displs[rank];
     for (int k = 0; k < local_cols; k++) {
@@ -117,7 +117,7 @@ int main(int argc, char* argv[]) {
     }
     double t_comp_end = MPI_Wtime();
 
-    // --- PHASE COMMUNICATION 2 : Reduce ---
+    // --- COMMUNICATION PHASE 2: Reduce ---
     double t_comm2_start = MPI_Wtime();
     MPI_Reduce(local_Y_partial, Y_parallel, N, MPI_INT, MPI_SUM, 0, MPI_COMM_WORLD);
     MPI_Barrier(MPI_COMM_WORLD);
@@ -132,11 +132,11 @@ int main(int argc, char* argv[]) {
     MPI_Reduce(&t_local_comp, &t_comp, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     MPI_Reduce(&t_local_comm, &t_comm, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
-    printf("[Rank %d] sur machine '%s' : %d colonnes | Calcul = %.6f s | Comm = %.6f s\n",
+    printf("[Rank %d] on host '%s': %d columns | Compute = %.6f s | Comm = %.6f s\n",
            rank, processor_name, local_cols, t_local_comp, t_local_comm);
     fflush(stdout);
 
-    // Vérification sur le processus maître
+    // Verification on the master process
     if (rank == 0) {
         int correct = 1;
         for (int i = 0; i < N; i++) {
@@ -147,22 +147,22 @@ int main(int argc, char* argv[]) {
         }
 
         printf("\n--------------------------------------------------------\n");
-        printf("[Resultat] Verification du calcul : %s\n", correct ? "SUCCES (Identique au sequentiel)" : "ECHEC (Difference detectee)");
-        printf("[Temps] Sequentiel        : %.6f s\n", t_seq);
-        printf("[Temps] Parallele (Calcul): %.6f s\n", t_comp);
-        printf("[Temps] Communication     : %.6f s\n", t_comm);
-        printf("[Temps] Total (Calc+Comm) : %.6f s\n", t_total);
+        printf("[Verification] %s\n", correct ? "SUCCESS: matches the sequential result" : "FAILURE: mismatch detected");
+        printf("[Time] Sequential         : %.6f s\n", t_seq);
+        printf("[Time] Parallel (compute) : %.6f s\n", t_comp);
+        printf("[Time] Communication      : %.6f s\n", t_comm);
+        printf("[Time] Total (comp+comm)  : %.6f s\n", t_total);
         if (t_comp > 0.0) {
-            printf("[Performance] Speedup (Calcul pur) : %.2f x\n", t_seq / t_comp);
-            printf("[Performance] Efficacite (Calcul)  : %.2f %%\n", (t_seq / t_comp) / size * 100.0);
+            printf("[Performance] Speedup (compute only)  : %.2f x\n", t_seq / t_comp);
+            printf("[Performance] Efficiency (compute)    : %.2f %%\n", (t_seq / t_comp) / size * 100.0);
         }
         if (t_total > 0.0) {
-            printf("[Performance] Speedup (Avec Comm)  : %.2f x\n", t_seq / t_total);
+            printf("[Performance] Speedup (including comm): %.2f x\n", t_seq / t_total);
         }
         printf("--------------------------------------------------------\n");
 
         if (N <= 10) {
-            printf("Vecteur Y calcule : [ ");
+            printf("Computed vector Y: [ ");
             for (int i = 0; i < N; i++) printf("%d ", Y_parallel[i]);
             printf("]\n");
         }

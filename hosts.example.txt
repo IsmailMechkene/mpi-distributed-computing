@@ -1,0 +1,7 @@
+# OpenMPI hostfile: one node per line as "address:slots".
+# Copy to hosts.txt and replace with your own node addresses.
+192.168.1.10:2
+192.168.1.11:2
+192.168.1.12:2
+192.168.1.13:2
+192.168.1.14:2

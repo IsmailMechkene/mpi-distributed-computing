@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenMPI
+        run: sudo apt-get update && sudo apt-get install -y openmpi-bin libopenmpi-dev
+
+      - name: Build
+        run: make
+
+      - name: Run and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          run() {
+            echo "::group::$*"
+            out=$(mpirun --oversubscribe -np 4 "$@")
+            echo "$out"
+            echo "::endgroup::"
+            grep -q "\[Verification\] SUCCESS" <<< "$out" || { echo "Verification failed: $*"; exit 1; }
+          }
+          run bin/matvec_rows 200
+          run bin/matvec_cols 200
+          run bin/scatter_gather 1000 3

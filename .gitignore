@@ -1,4 +1,18 @@
+# Archives and documents
 *.pdf
 *.rar
+*.zip
+
+# Build outputs
+bin/
 *.exe
+*.o
+
+# Plots: ignored everywhere except docs/
 *.png
+!docs/*.png
+
+# Local cluster config (real IPs)
+hosts.txt
+
+__pycache__/
